@@ -34,6 +34,7 @@ public class GardenBeds : SonsMod, ICustomSaveable<Soil.Data>, IOnBeforeLoadSave
         Packets.Register(Net.Event);
         SonsSaveTools.Register(this);
         SonsSaveTools.Register(new Pot.Saver());
+        SonsSaveTools.Register(new Hoe.Saver());
         RedLoader.GlobalEvents.OnUpdate.Subscribe(Tick);
         SdkEvents.OnSonsSceneInitialized.Subscribe(s =>
         {
@@ -62,6 +63,7 @@ public class GardenBeds : SonsMod, ICustomSaveable<Soil.Data>, IOnBeforeLoadSave
     protected override void OnGameStart()
     {
         Hoe.Init();
+        Hoe.Restore();
         Bins.Register();
         if (BoltNetwork.isClient) Net.Event.Ask(Net.Kind.Hello, default, 0);
     }

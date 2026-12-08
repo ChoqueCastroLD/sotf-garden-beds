@@ -256,7 +256,47 @@ public static class Hoe
     static readonly int HeldTag = Animator.StringToHash("held");
     static readonly Dictionary<IntPtr, bool> Hoes = new();
 
-    public static void Clear() => Hoes.Clear();
+    public static void Clear()
+    {
+        Hoes.Clear();
+        _kept = null;
+    }
+
+    // The game forgets a mod item that was in the hands when the game was saved: which hoes you had, and the one in
+    // your hands, are kept in your own save too and given back once the world is loaded.
+    public class Kept
+    {
+        public int Stone, Steel, Held;
+    }
+
+    static Kept _kept;
+
+    public class Saver : ICustomSaveable<Kept>
+    {
+        public string Name => "GardenBedsHoe";
+        public bool IncludeInPlayerSave => true;
+
+        public Kept Save()
+        {
+            var inv = LocalPlayer.Inventory;
+            if (!inv) return new Kept();
+            var held = inv.RightHandItem?._itemID ?? 0;
+            return new Kept { Stone = inv.AmountOf(StoneId), Steel = inv.AmountOf(SteelId), Held = Models.ContainsKey(held) ? held : 0 };
+        }
+
+        public void Load(Kept data) => _kept = data;
+    }
+
+    public static void Restore()
+    {
+        var k = _kept;
+        _kept = null;
+        var inv = LocalPlayer.Inventory;
+        if (k == null || !inv) return;
+        foreach (var (id, had) in new[] { (StoneId, k.Stone), (SteelId, k.Steel) })
+            if (had > 0 && inv.AmountOf(id) <= 0) inv.AddItem(id, 1, true, false, null);
+        if (k.Held > 0 && inv.AmountOf(k.Held) > 0 && (inv.RightHandItem?._itemID ?? 0) != k.Held) inv.TryEquip(k.Held, false, false, false);
+    }
 
     [HarmonyPatch(typeof(ClubWeaponController), nameof(ClubWeaponController.IsItemIdle))]
     static class Idle
