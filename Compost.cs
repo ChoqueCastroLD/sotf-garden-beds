@@ -1079,17 +1079,21 @@ public static class Pot
 
     static ParticleSystem _drops;
     static Material _drip;
+    static bool _dripTried; // scan is slow, so only once per session
 
     static ParticleSystem Drops()
     {
         if (_drops) return _drops;
-        if (!_drip)
+        if (!_drip && !_dripTried)
+        {
+            _dripTried = true;
             foreach (var m in Resources.FindObjectsOfTypeAll<Material>())
                 if (m.name == "WaterFXRefractiveDrip")
                 {
                     _drip = m;
                     break;
                 }
+        }
         if (!_drip) return null;
         var go = new GameObject("GardenBedsDrops");
         var ps = go.AddComponent<ParticleSystem>();
