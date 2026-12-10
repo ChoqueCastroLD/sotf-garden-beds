@@ -106,13 +106,17 @@ public static class Bins
                 _leaf = Leaf();
                 _regs = new[] { new ScrewStructureRegistration(Model(0), MediumId, "MediumCompostBinRecipe"), new ScrewStructureRegistration(Model(1), LargeId, "LargeCompostBinRecipe") };
                 CustomBlueprintManager.OnCraftingNodeCreated.Subscribe(OnNode);
-                _page = AssetLoaders.LoadTextureFromAssembly(typeof(Bins).Assembly, "Resources.CompostPage.png");
-                _page.hideFlags = HideFlags.HideAndDontSave;
+                if (!World.Ds)
+                {
+                    _page = AssetLoaders.LoadTextureFromAssembly(typeof(Bins).Assembly, "Resources.CompostPage.png");
+                    _page.hideFlags = HideFlags.HideAndDontSave;
+                }
             }
             foreach (var r in _regs) CustomBlueprintManager.SetupObjectAsCraftingNode(r);
             var recipes = new[] { Recipe(MediumId), Recipe(LargeId) };
             for (var i = 0; i < 2; i++) Built(recipes[i], i);
-            Page(recipes);
+            // (Nobody reads the blueprint book on a dedicated server.)
+            if (!World.Ds) Page(recipes);
         }
         catch (Exception e)
         {
@@ -340,12 +344,12 @@ public static class Bins
             All.RemoveAll(b => !b.Root);
             Upkeep();
         }
-        Interact();
+        if (!World.Ds) Interact();
     }
 
     static void Upkeep()
     {
-        if (BoltNetwork.isClient || !LocalPlayer.IsInWorld) return;
+        if (BoltNetwork.isClient || !World.Ready) return;
         var now = Soil.Now;
         var changed = new List<Bin>();
         foreach (var b in All)
@@ -400,9 +404,13 @@ public static class Bins
         Sound(Thud, b.Top);
     }
 
-    public static FMOD.Studio.EventInstance Sound(string path, Vector3 at) => FMOD_StudioSystem.TryGetInstance(out var fmod, false) ? fmod.PlayOneShot(path, at, null) : default;
+    // Nobody hears or sees anything on a dedicated server.
+    public static FMOD.Studio.EventInstance Sound(string path, Vector3 at) => !World.Ds && FMOD_StudioSystem.TryGetInstance(out var fmod, false) ? fmod.PlayOneShot(path, at, null) : default;
 
-    public static void Puff(Vector3 at, bool net = true) => ImpactEffectManager.SpawnSurfaceImpactObject(ImpactEffectManager.ParticleType.Dirt, at, Quaternion.LookRotation(Vector3.up), Vector3.zero, net);
+    public static void Puff(Vector3 at, bool net = true)
+    {
+        if (!World.Ds) ImpactEffectManager.SpawnSurfaceImpactObject(ImpactEffectManager.ParticleType.Dirt, at, Quaternion.LookRotation(Vector3.up), Vector3.zero, net);
+    }
 
     static Vector3 HeapTop(Bin b) => b.Heap && b.Heap.gameObject.activeSelf ? b.Heap.bounds.center + Vector3.up * b.Heap.bounds.extents.y : b.Root.position + Vector3.up * 0.1f;
 
@@ -637,7 +645,7 @@ public static class Bins
     static IEnumerator Restore()
     {
         _restoring = true;
-        while (!LocalPlayer.IsInWorld) yield return new WaitForSeconds(1);
+        while (!World.Ready) yield return new WaitForSeconds(1);
         yield return new WaitForSeconds(4);
         _restoring = false;
         if (BoltNetwork.isClient) yield break;
@@ -884,7 +892,7 @@ public static class Pot
 
     public static void Remote(Vector3 from, Vector3 aim, int n, bool all, bool water, int seed)
     {
-        if (n > 0 && n <= (water ? 150 : Bins.PotCap) && Soil.Flat(aim - from) < 64 && LocalPlayer.Transform && Soil.Flat(LocalPlayer.Transform.position - from) < 150 * 150)
+        if (!World.Ds && n > 0 && n <= (water ? 150 : Bins.PotCap) && Soil.Flat(aim - from) < 64 && LocalPlayer.Transform && Soil.Flat(LocalPlayer.Transform.position - from) < 150 * 150)
             Spray(() => from, aim, n, all, water, seed, 0, null).RunCoro();
     }
 

@@ -83,12 +83,12 @@ public static class Soil
     {
         if (Time.time < _next) return;
         _next = Time.time + 5;
-        if (Patches.Count == 0 || !LocalPlayer.IsInWorld) return;
+        if (Patches.Count == 0 || !World.Ready) return;
         try
         {
             var now = Now;
             Grow(now, !BoltNetwork.isClient);
-            foreach (var p in Patches) Show(p, now);
+            if (!World.Ds) foreach (var p in Patches) Show(p, now);
         }
         catch (Exception e)
         {
@@ -229,7 +229,7 @@ public static class Soil
                 changed.AddRange(Patches.Where(p => p.Wet > now || p.Rich > now));
                 break;
         }
-        foreach (var p in changed) Show(p, now);
+        if (!World.Ds) foreach (var p in changed) Show(p, now);
         Net.Event.Share(changed);
     }
 
@@ -256,7 +256,8 @@ public static class Soil
         static void Prefix(PickUp __instance, out (int Item, int Seed) __state)
         {
             __state = default;
-            if (__instance._isCollected || Patches.Count == 0 || __instance.GetComponentInParent<GardenPlot>() is not { } plot || !plot._plantData) return;
+            // (The bonus goes to the player who picks it, on their own game: never on a dedicated server.)
+            if (World.Ds || !LocalPlayer.Inventory || __instance._isCollected || Patches.Count == 0 || __instance.GetComponentInParent<GardenPlot>() is not { } plot || !plot._plantData) return;
             if (Get(plot.transform.parent.position, false) is not { } p || p.Rich <= Now || !p.Plot || p.Plot.Pointer != plot.Pointer) return;
             var whole = plot._plantData.GetHarvestType == GardenPlotPlantGrowthData.HarvestType.EntirePlant;
             __state = (__instance._itemId, whole || UnityEngine.Random.value < 0.25f ? plot._plantData._seedItemId : 0);

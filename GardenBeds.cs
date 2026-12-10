@@ -3,6 +3,7 @@ using Bolt;
 using Construction;
 using HarmonyLib;
 using RedLoader;
+using RedLoader.Utils;
 using Sons.Crafting.Structures;
 using Sons.Gameplay;
 using Sons.Gameplay.Gardening;
@@ -26,10 +27,21 @@ public class GardenBeds : SonsMod, ICustomSaveable<Soil.Data>, IOnBeforeLoadSave
     public Soil.Data Save() => Soil.Save();
     public void Load(Soil.Data data) => Soil.Load(data);
 
-    public void OnBeforeLoadSave() => Hoe.Register();
+    bool _setup;
 
-    protected override void OnSdkInitialized()
+    public void OnBeforeLoadSave()
     {
+        Setup();
+        Hoe.Register();
+    }
+
+    protected override void OnSdkInitialized() => Setup();
+
+    // A dedicated server never calls OnSdkInitialized: it sets up here (before the save is read) or at the game start.
+    void Setup()
+    {
+        if (_setup) return;
+        _setup = true;
         Hoe.Register();
         Packets.Register(Net.Event);
         SonsSaveTools.Register(this);
@@ -39,6 +51,8 @@ public class GardenBeds : SonsMod, ICustomSaveable<Soil.Data>, IOnBeforeLoadSave
         SdkEvents.OnSonsSceneInitialized.Subscribe(s =>
         {
             if (s != ESonsScene.Title) return;
+            World.Reset();
+            Beds.Waiting.Clear();
             Soil.Clear();
             Bins.Clear();
             Pot.Clear();
@@ -50,6 +64,7 @@ public class GardenBeds : SonsMod, ICustomSaveable<Soil.Data>, IOnBeforeLoadSave
     {
         try
         {
+            if (Beds.Waiting.Count > 0 && World.Ready) Beds.Later();
             Soil.Tick();
             Bins.Tick();
             Pot.Tick();
@@ -62,11 +77,36 @@ public class GardenBeds : SonsMod, ICustomSaveable<Soil.Data>, IOnBeforeLoadSave
 
     protected override void OnGameStart()
     {
+        Setup();
+        World.Started = true;
         Hoe.Init();
         Hoe.Restore();
         Bins.Register();
         if (BoltNetwork.isClient) Net.Event.Ask(Net.Kind.Hello, default, 0);
     }
+}
+
+// Is there a world to garden in? A dedicated server has no player, no camera and no screen: it waits for the game to
+// start and for the ground to load (asked twice a second, only until it is there), then keeps the beds and bins and
+// answers the players.
+public static class World
+{
+    public static bool Ds => LoaderEnvironment.IsDedicatedServer;
+    public static bool Started;
+    static bool _ground;
+    static float _askAt;
+
+    public static bool Ready => Ds ? Started && Ground() : LocalPlayer.IsInWorld;
+
+    static bool Ground()
+    {
+        if (_ground) return true;
+        if (Time.time < _askAt) return false;
+        _askAt = Time.time + 0.5f;
+        return _ground = Terrain.activeTerrain && Physics.Raycast(new Vector3(0, 1000, 0), Vector3.down, 2000, ~0, QueryTriggerInteraction.Ignore);
+    }
+
+    public static void Reset() => Started = _ground = false;
 }
 
 public static class Beds
@@ -168,6 +208,12 @@ public static class Beds
         if (recipe == null) return;
         Recent.Add((p, yaw, Time.time + 10));
         p.y = Ground(p) - Sink;
+        // (A dedicated server has no input to keep.)
+        if (World.Ds)
+        {
+            sys.PlaceStructureNode(recipe, p, Quaternion.Euler(0, yaw, 0), true, default, true, false, null);
+            return;
+        }
         var building = Sons.Input.InputSystem.GetState(InputState.StructureCrafting);
         sys.PlaceStructureNode(recipe, p, Quaternion.Euler(0, yaw, 0), true, default, true, false, null);
         Sons.Input.InputSystem.SetState(InputState.StructureCrafting, building);
@@ -182,8 +228,23 @@ public static class Beds
         }
     }
 
+    // A dedicated server builds the saved beds before its ground is loaded, when a bed cannot be told from a planter yet:
+    // they are looked at again once it is there.
+    public static readonly List<GardenPlot> Waiting = new();
+
+    public static void Later()
+    {
+        foreach (var plot in Waiting.ToList()) if (plot) Prepare(plot);
+        Waiting.Clear();
+    }
+
     static void Prepare(GardenPlot plot)
     {
+        if (World.Ds && !World.Ready)
+        {
+            if (!Waiting.Contains(plot)) Waiting.Add(plot);
+            return;
+        }
         var t = plot.transform;
         var root = t.parent;
         if (!IsBed(root)) return;

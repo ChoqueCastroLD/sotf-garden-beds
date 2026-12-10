@@ -60,6 +60,7 @@ Find the **Compost bins** page in your blueprint book.
 - The hoes and bins are named in your game's language, in all 16 languages the game has, in your inventory and in the blueprint book.
 
 - In multiplayer, every player can till, water, build bins, fill them, collect and spread compost. The host keeps the soil and bin state, and every player sees the same garden.
+- Works on dedicated servers: install it on the server and on every player.
 
 ## Install
 

@@ -155,7 +155,7 @@ public static class Hoe
     public static void Init()
     {
         Register();
-        if (!LocalPlayer.Inventory) return;
+        if (World.Ds || !LocalPlayer.Inventory) return;
         Name();
         Props(LocalPlayer.Inventory.InventoryProps);
         Group(StoneId, new Vector3(0, 0.02f, -0.12f));
@@ -279,7 +279,7 @@ public static class Hoe
         public Kept Save()
         {
             var inv = LocalPlayer.Inventory;
-            if (!inv) return new Kept();
+            if (World.Ds || !inv) return new Kept();
             var held = inv.RightHandItem?._itemID ?? 0;
             return new Kept { Stone = inv.AmountOf(StoneId), Steel = inv.AmountOf(SteelId), Held = Models.ContainsKey(held) ? held : 0 };
         }
@@ -292,7 +292,7 @@ public static class Hoe
         var k = _kept;
         _kept = null;
         var inv = LocalPlayer.Inventory;
-        if (k == null || !inv) return;
+        if (k == null || World.Ds || !inv) return;
         foreach (var (id, had) in new[] { (StoneId, k.Stone), (SteelId, k.Steel) })
             if (had > 0 && inv.AmountOf(id) <= 0) inv.AddItem(id, 1, true, false, null);
         if (k.Held > 0 && inv.AmountOf(k.Held) > 0 && (inv.RightHandItem?._itemID ?? 0) != k.Held) inv.TryEquip(k.Held, false, false, false);
