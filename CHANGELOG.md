@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.1.4
+- Works with Water Wells 2.0.0: a well trough within 4.5 m of a patch waters it like a rain catcher, using half a bucket each time. The trough does not water anything while it is frozen in winter.
+
 ## 2.1.3
 - Works on dedicated servers: install it on the server and on every player. The server now loads the mod, tills the beds players ask for, keeps the soil wet and rich, grows the plants faster, finishes the compost, restores saved beds and bins once its ground is loaded, and answers every player's watering, composting and filling in.
 

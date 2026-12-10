@@ -134,7 +134,24 @@ public static class Soil
             c.RemoveWaterVolume(Sip, out _);
             return true;
         }
-        return false;
+        return Trough(p.Pos);
+    }
+
+    // A Water Wells trough nearby waters a bed too (when that mod is installed). Looked up once, by name.
+    static System.Func<Vector3, float, bool> _trough;
+    static bool _troughLooked;
+
+    static bool Trough(Vector3 at)
+    {
+        if (!_troughLooked)
+        {
+            _troughLooked = true;
+            foreach (var a in System.AppDomain.CurrentDomain.GetAssemblies())
+                if (a.GetName().Name == "WaterWells" && a.GetType("WaterWells.Troughs")?.GetMethod("TryDraw", new[] { typeof(Vector3), typeof(float) }) is { } mi)
+                    _trough = (System.Func<Vector3, float, bool>)System.Delegate.CreateDelegate(typeof(System.Func<Vector3, float, bool>), mi);
+        }
+        try { return _trough != null && _trough(at, CatcherReach); }
+        catch { _trough = null; return false; }
     }
 
     static void Show(Patch p, float now)

@@ -29,6 +29,7 @@ The hoes never damage your buildings. Where the ground can't be tilled, they swi
 - **Water.** Pour water from a pot or flask over your garden. With a pot, tap the pour button (right click) to splash a little where you're looking, or hold it to throw the whole pot forward over a wide strip. Only water that lands on your garden counts, and the more lands, the more patches get wet. Wet soil turns dark and glossy, and plants in it grow **twice as fast** for a day. You can watch it dry out again over the day.
 - **Rain.** Rain waters every patch that is open to the sky.
 - **Rain catchers.** A rain catcher within 4.5 m of a patch waters the dry ones by itself while plants are growing, using a little of the catcher's water each time.
+- **Well troughs.** With the Water Wells mod (2.0.0 or later), a well trough within 4.5 m waters dry patches the same way, while it has water and is not frozen.
 - **Rich soil.** Compost turns soil darker and warmer brown, and it slowly fades back to normal as the compost wears off. Rich soil gives one extra item every harvest. Whole plants give an extra seed, and berry bushes sometimes drop one. That's how a handful of seeds grows into a farm.
 - **Winter.** Planters stop growing in winter. A garden patch keeps growing if its soil is rich or it's under a roof. Build a roof over your beds and you have a greenhouse. Rain can't reach it, so water it yourself or set a rain catcher next to it.
 
