@@ -57,6 +57,7 @@ public class GardenBeds : SonsMod, ICustomSaveable<Soil.Data>, IOnBeforeLoadSave
             Bins.Clear();
             Pot.Clear();
             Hoe.Clear();
+            Net.Clear();
         });
     }
 
@@ -82,7 +83,7 @@ public class GardenBeds : SonsMod, ICustomSaveable<Soil.Data>, IOnBeforeLoadSave
         Hoe.Init();
         Hoe.Restore();
         Bins.Register();
-        if (BoltNetwork.isClient) Net.Event.Ask(Net.Kind.Hello, default, 0);
+        if (BoltNetwork.isClient) Net.Event.Hello();
     }
 }
 
@@ -373,27 +374,140 @@ public static class Beds
     }
 }
 
+// A packet is one raw UDP datagram: never sent again when lost, and a big burst in one frame loses some. So the hello
+// and anything the player already paid for (items given, compost taken or thrown) are sent again, every 2 s and at most
+// 5 times, until the host answers; the host's answers that give something back are sent again until the player says
+// it got them. Big answers go out a few parts per frame.
 public class Net : Packets.NetEvent
 {
-    public enum Kind : byte { Till, Water, Compost, Hello, State, Feed, Take, Bins, Fill, Toss, Back, Throw }
+    public enum Kind : byte { Till, Water, Compost, Hello, State, Feed, Take, Bins, Fill, Toss, Back, Throw, Ack, Done }
+
+    const int Retries = 5, PerFrame = 20, PatchesPer = 40, BinsPer = 20;
+    const float RetryAfter = 2f;
 
     public static readonly Net Event = new();
     public override string Id => "GardenBeds_Net";
+
+    // Client: asks already paid for here, not answered yet: id -> the ask and how often it was sent again.
+    static readonly Dictionary<int, (Kind Kind, Vector3 At, int N, int Tries)> _out = new();
+    // Host: asks already done, so one sent again isn't done twice: (connection, id) -> when, and what went back.
+    static readonly Dictionary<(uint, int), (float At, int Back)> _done = new();
+    // Host: answers that give something back, sent again until the player says it got them.
+    static readonly Dictionary<(uint, int), (BoltConnection To, Kind Kind, int N, int Tries)> _backs = new();
+    static int _id, _helloAsks, _heard, _expect = -1;
+    static bool _helloWait, _outWait, _backWait;
+
+    static bool Paid(Kind kind) => kind is Kind.Feed or Kind.Take or Kind.Compost;
+
+    public static void Clear()
+    {
+        _out.Clear();
+        _done.Clear();
+        _backs.Clear();
+        _expect = -1;
+    }
+
+    // On joining: ask for the beds and bins, and ask again until all of them came.
+    public void Hello()
+    {
+        if (!BoltNetwork.isClient) return;
+        _helloAsks = 0;
+        SayHello();
+        if (!_helloWait) HelloRetry().RunCoro();
+    }
+
+    void SayHello()
+    {
+        _helloAsks++;
+        _heard = 0;
+        _expect = -1;
+        var p = NewPacket(1, GlobalTargets.OnlyServer);
+        p.Packet.WriteByte((byte)Kind.Hello);
+        Send(p);
+    }
+
+    IEnumerator HelloRetry()
+    {
+        _helloWait = true;
+        while (BoltNetwork.isClient)
+        {
+            yield return new WaitForSeconds(RetryAfter);
+            if (!BoltNetwork.isClient || _expect >= 0 && _heard >= _expect) break;
+            if (_helloAsks >= Retries)
+            {
+                RLog.Msg($"[GardenBeds] the host's beds didn't all arrive after {Retries} hellos ({_heard} of {(_expect >= 0 ? _expect.ToString() : "?")})");
+                break;
+            }
+            RLog.Msg(_expect < 0 ? "[GardenBeds] no answer to hello yet: asking again" : $"[GardenBeds] got {_heard} of {_expect} parts from the host: asking again");
+            SayHello();
+        }
+        _helloWait = false;
+    }
 
     public void Ask(Kind kind, Vector3 at, int n)
     {
         if (!BoltNetwork.isClient)
         {
-            Handle(kind, at, n);
+            Handle(kind, at, n, null, 0);
             return;
         }
-        var p = NewPacket(17, GlobalTargets.OnlyServer);
+        if (kind == Kind.Hello)
+        {
+            Hello();
+            return;
+        }
+        if (!Paid(kind))
+        {
+            SendAsk(kind, at, n, 0);
+            return;
+        }
+        var id = ++_id;
+        _out[id] = (kind, at, n, 0);
+        SendAsk(kind, at, n, id);
+        if (!_outWait) AskRetry().RunCoro();
+    }
+
+    void SendAsk(Kind kind, Vector3 at, int n, int id)
+    {
+        var p = NewPacket(21, GlobalTargets.OnlyServer);
         p.Packet.WriteByte((byte)kind);
         p.Packet.WriteFloat(at.x);
         p.Packet.WriteFloat(at.y);
         p.Packet.WriteFloat(at.z);
         p.Packet.WriteInt(n);
+        if (Paid(kind)) p.Packet.WriteInt(id);
         Send(p);
+    }
+
+    IEnumerator AskRetry()
+    {
+        _outWait = true;
+        while (BoltNetwork.isClient && _out.Count > 0)
+        {
+            yield return new WaitForSeconds(RetryAfter);
+            if (!BoltNetwork.isClient) break;
+            foreach (var id in _out.Keys.ToList())
+            {
+                var a = _out[id];
+                if (++a.Tries >= Retries)
+                {
+                    _out.Remove(id);
+                    RLog.Msg($"[GardenBeds] {a.Kind} ask {id} never answered: giving it back");
+                    Refund(a.Kind, a.N);
+                    continue;
+                }
+                _out[id] = a;
+                SendAsk(a.Kind, a.At, a.N, id);
+            }
+        }
+        _outWait = false;
+    }
+
+    // The host never heard: what was paid comes back (the item given, the compost taken out, the compost thrown).
+    static void Refund(Kind kind, int n)
+    {
+        if (kind == Kind.Compost) Pot.Back(-n);
+        else Bins.Back(kind, n);
     }
 
     static ulong Me => LocalPlayer.Transform && LocalPlayer.Transform.GetComponent<BoltEntity>() is { } e && e.isAttached ? e.networkId.PackedValue : 0;
@@ -413,71 +527,150 @@ public class Net : Packets.NetEvent
         Send(p);
     }
 
-    static void Handle(Kind kind, Vector3 at, int n, BoltConnection from = null)
+    // Host (or alone): does it. Returns what goes back to the one who asked.
+    static int Handle(Kind kind, Vector3 at, int n)
     {
-        if (kind is Kind.Feed or Kind.Take)
-        {
-            if (Bins.Handle(kind, at, n) is var back and > 0)
-            {
-                if (from != null) Back(from, kind, back);
-                else Bins.Back(kind, back);
-            }
-        }
-        else Soil.Handle(kind, at, n);
-        if (kind == Kind.Hello) Bins.Share(null);
+        if (kind is Kind.Feed or Kind.Take) return Bins.Handle(kind, at, n);
+        Soil.Handle(kind, at, n);
+        return 0;
     }
 
-    static void Back(BoltConnection to, Kind kind, int n)
+    static void Handle(Kind kind, Vector3 at, int n, BoltConnection from, int id)
     {
-        var p = Event.NewPacket(6, to);
+        if (from == null)
+        {
+            if (Handle(kind, at, n) is var mine and > 0) Bins.Back(kind, mine);
+            return;
+        }
+        if (!Paid(kind))
+        {
+            Handle(kind, at, n);
+            return;
+        }
+        var key = (from.ConnectionId, id);
+        // An ask sent again (its answer was lost) is answered again, not done twice.
+        if (!_done.TryGetValue(key, out var done))
+        {
+            foreach (var k in _done.Where(x => Time.time - x.Value.At > 60).Select(x => x.Key).ToList()) _done.Remove(k);
+            done = (Time.time, Handle(kind, at, n));
+            _done[key] = done;
+            if (done.Back > 0)
+            {
+                _backs[key] = (from, kind, done.Back, 0);
+                if (!_backWait) BackRetry().RunCoro();
+            }
+        }
+        Back(from, kind, done.Back, id);
+    }
+
+    static void Back(BoltConnection to, Kind kind, int n, int id)
+    {
+        var p = Event.NewPacket(10, to);
         p.Packet.WriteByte((byte)Kind.Back);
         p.Packet.WriteByte((byte)kind);
         p.Packet.WriteInt(n);
+        p.Packet.WriteInt(id);
         Event.Send(p);
     }
 
+    static IEnumerator BackRetry()
+    {
+        _backWait = true;
+        while (BoltNetwork.isServer && _backs.Count > 0)
+        {
+            yield return new WaitForSeconds(RetryAfter);
+            if (!BoltNetwork.isServer) break;
+            foreach (var key in _backs.Keys.ToList())
+            {
+                var b = _backs[key];
+                if (++b.Tries >= Retries)
+                {
+                    _backs.Remove(key);
+                    RLog.Msg($"[GardenBeds] {b.Kind} answer {key.Item2} never acknowledged");
+                    continue;
+                }
+                _backs[key] = b;
+                try { Back(b.To, b.Kind, b.N, key.Item2); }
+                catch (Exception e) { _backs.Remove(key); RLog.Msg("[GardenBeds] answer not sent again: " + e.Message); }
+            }
+        }
+        _backWait = false;
+    }
+
+    // Host: the state of some patches or bins, to everyone. A few parts per frame when there are many.
     public void Share(List<Patch> list)
     {
         if (list.Count == 0 || !BoltNetwork.isServer) return;
-        for (var i = 0; i < list.Count; i += 40)
-        {
-            var n = Mathf.Min(40, list.Count - i);
-            var p = NewPacket(5 + n * 16, GlobalTargets.Others);
-            p.Packet.WriteByte((byte)Kind.State);
-            p.Packet.WriteInt(n);
-            foreach (var s in list.Skip(i).Take(n))
-            {
-                p.Packet.WriteFloat(s.Pos.x);
-                p.Packet.WriteFloat(s.Pos.z);
-                p.Packet.WriteFloat(s.Wet);
-                p.Packet.WriteFloat(s.Rich);
-            }
-            Send(p);
-        }
+        SendParts(list.ToList(), new List<Bin>(), null, false).RunCoro();
     }
 
     public void Share(List<Bin> list)
     {
         if (list.Count == 0 || !BoltNetwork.isServer) return;
-        for (var i = 0; i < list.Count; i += 20)
+        SendParts(new List<Patch>(), list.ToList(), null, false).RunCoro();
+    }
+
+    // Ends an answer to a hello with how many parts went out, so the player can tell when one was lost.
+    IEnumerator SendParts(List<Patch> patches, List<Bin> bins, BoltConnection to, bool hello)
+    {
+        var sent = 0;
+        for (var i = 0; i < patches.Count; i += PatchesPer)
         {
-            var n = Mathf.Min(20, list.Count - i);
-            var p = NewPacket(5 + n * 29, GlobalTargets.Others);
-            p.Packet.WriteByte((byte)Kind.Bins);
-            p.Packet.WriteInt(n);
-            foreach (var b in list.Skip(i).Take(n))
-            {
-                p.Packet.WriteFloat(b.Pos.x);
-                p.Packet.WriteFloat(b.Pos.y);
-                p.Packet.WriteFloat(b.Pos.z);
-                p.Packet.WriteByte((byte)b.Size);
-                p.Packet.WriteFloat(b.Fill);
-                p.Packet.WriteFloat(b.Heat);
-                p.Packet.WriteFloat(b.Done);
-                p.Packet.WriteFloat(b.Ready);
-            }
-            Send(p);
+            if (!BoltNetwork.isServer) yield break;
+            SendPatches(patches, i, to);
+            if (++sent % PerFrame == 0) yield return null;
         }
+        for (var i = 0; i < bins.Count; i += BinsPer)
+        {
+            if (!BoltNetwork.isServer) yield break;
+            SendBins(bins, i, to);
+            if (++sent % PerFrame == 0) yield return null;
+        }
+        if (!hello || !BoltNetwork.isServer) yield break;
+        var p = NewPacket(5, to);
+        p.Packet.WriteByte((byte)Kind.Done);
+        p.Packet.WriteInt(sent);
+        Send(p);
+    }
+
+    void SendPatches(List<Patch> list, int from, BoltConnection to)
+    {
+        var n = Mathf.Min(PatchesPer, list.Count - from);
+        var size = 5 + n * 16;
+        var p = to != null ? NewPacket(size, to) : NewPacket(size, GlobalTargets.Others);
+        p.Packet.WriteByte((byte)Kind.State);
+        p.Packet.WriteInt(n);
+        for (var i = from; i < from + n; i++)
+        {
+            var s = list[i];
+            p.Packet.WriteFloat(s.Pos.x);
+            p.Packet.WriteFloat(s.Pos.z);
+            p.Packet.WriteFloat(s.Wet);
+            p.Packet.WriteFloat(s.Rich);
+        }
+        Send(p);
+    }
+
+    void SendBins(List<Bin> list, int from, BoltConnection to)
+    {
+        var n = Mathf.Min(BinsPer, list.Count - from);
+        var size = 5 + n * 29;
+        var p = to != null ? NewPacket(size, to) : NewPacket(size, GlobalTargets.Others);
+        p.Packet.WriteByte((byte)Kind.Bins);
+        p.Packet.WriteInt(n);
+        for (var i = from; i < from + n; i++)
+        {
+            var b = list[i];
+            p.Packet.WriteFloat(b.Pos.x);
+            p.Packet.WriteFloat(b.Pos.y);
+            p.Packet.WriteFloat(b.Pos.z);
+            p.Packet.WriteByte((byte)b.Size);
+            p.Packet.WriteFloat(b.Fill);
+            p.Packet.WriteFloat(b.Heat);
+            p.Packet.WriteFloat(b.Done);
+            p.Packet.WriteFloat(b.Ready);
+        }
+        Send(p);
     }
 
     public override void Read(UdpPacket packet, BoltConnection from)
@@ -498,19 +691,58 @@ public class Net : Packets.NetEvent
         }
         if (kind == Kind.Back)
         {
-            if (BoltNetwork.isClient) Bins.Back((Kind)packet.ReadByte(), packet.ReadInt());
+            if (!BoltNetwork.isClient) return;
+            var what = (Kind)packet.ReadByte();
+            var n = packet.ReadInt();
+            var id = packet.ReadInt();
+            // Applied once: an answer sent again (or one that came after giving up) finds nothing waiting.
+            if (_out.Remove(id) && n > 0) Bins.Back(what, n);
+            var p = NewPacket(5, GlobalTargets.OnlyServer);
+            p.Packet.WriteByte((byte)Kind.Ack);
+            p.Packet.WriteInt(id);
+            Send(p);
+            return;
+        }
+        if (kind == Kind.Done)
+        {
+            var n = packet.ReadInt();
+            if (!BoltNetwork.isClient || _expect >= 0 || !_helloWait) return;
+            _expect = n;
+            if (_heard >= n) RLog.Msg($"[GardenBeds] host's beds and bins arrived ({n} parts)");
             return;
         }
         if (kind is Kind.State or Kind.Bins)
         {
             if (!BoltNetwork.isClient) return;
+            _heard++;
             var n = packet.ReadInt();
             for (var i = 0; i < n; i++)
                 if (kind == Kind.State) Soil.Apply(new Vector3(packet.ReadFloat(), 0, packet.ReadFloat()), packet.ReadFloat(), packet.ReadFloat());
                 else Bins.Apply(new Vector3(packet.ReadFloat(), packet.ReadFloat(), packet.ReadFloat()), packet.ReadByte(), packet.ReadFloat(), packet.ReadFloat(), packet.ReadFloat(), packet.ReadFloat());
             return;
         }
-        if (BoltNetwork.isClient) return;
-        Handle(kind, new Vector3(packet.ReadFloat(), packet.ReadFloat(), packet.ReadFloat()), packet.ReadInt(), from);
+        if (BoltNetwork.isClient || from == null) return;
+        if (kind == Kind.Ack)
+        {
+            _backs.Remove((from.ConnectionId, packet.ReadInt()));
+            return;
+        }
+        if (kind == Kind.Hello)
+        {
+            SendParts(Soil.Live(), Bins.Live(), from, true).RunCoro();
+            return;
+        }
+        var at = new Vector3(packet.ReadFloat(), packet.ReadFloat(), packet.ReadFloat());
+        var count = packet.ReadInt();
+        Handle(kind, at, count, from, Paid(kind) ? packet.ReadInt() : 0);
     }
+}
+
+// Bolt reports some SonsSdk packets as lost (they are raw, so Bolt never gets its own record of them) and then throws a
+// NullReferenceException in EventChannel.Lost for each. The lost "packet" Bolt gets for them is null; skip those.
+// Bolt's own packets go through unchanged. Several mods patching this is harmless.
+[HarmonyPatch(typeof(BoltConnection), "PacketLost")]
+static class SdkPacketLostFix
+{
+    static bool Prefix(Bolt.Packet packet) => packet != null;
 }

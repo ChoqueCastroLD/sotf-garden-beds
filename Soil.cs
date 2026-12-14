@@ -225,12 +225,16 @@ public static class Soil
             case Net.Kind.Fill:
                 if (Near(at, 0.3f) is { } f && f.Plot.IsEmpty()) Beds.Fill(f);
                 return;
-            case Net.Kind.Hello:
-                changed.AddRange(Patches.Where(p => p.Wet > now || p.Rich > now));
-                break;
         }
         if (!World.Ds) foreach (var p in changed) Show(p, now);
         Net.Event.Share(changed);
+    }
+
+    // Patches still wet or rich: what a player joining needs.
+    public static List<Patch> Live()
+    {
+        var now = Now;
+        return Patches.Where(p => p.Wet > now || p.Rich > now).ToList();
     }
 
     public static void Apply(Vector3 pos, float wet, float rich)

@@ -609,7 +609,7 @@ public static class Bins
         else Pot.Back(n);
     }
 
-    public static void Share(List<Bin> list) => Net.Event.Share(list ?? All.Where(b => b.Root).ToList());
+    public static List<Bin> Live() => All.Where(b => b.Root).ToList();
 
     public static void Apply(Vector3 pos, byte size, float fill, float heat, float done, float ready)
     {

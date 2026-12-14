@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.1.6
+- Multiplayer: a player joining asks the host again (a few times) until everything has arrived, instead of missing it when the first answer gets lost.
+- Multiplayer: feeding a compost bin, taking compost and throwing compost as a guest can no longer lose items when a network message gets lost. The request is sent again, never applied twice, and the items come back if the host never answers.
+- Multiplayer: large gardens are shared in smaller parts over several frames, so nothing gets dropped.
+- Multiplayer: fixed the "exception thrown while handling lost packet" errors that could fill the log during heavy network traffic.
+- The host and every player need this version (the network messages changed).
+
 ## 2.1.5
 - Water Wells 2.1.0 no longer has troughs, so beds no longer look for one. Rain catchers water them as before.
 
