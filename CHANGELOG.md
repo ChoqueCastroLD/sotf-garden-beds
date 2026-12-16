@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.1.7
+- Multiplayer: a guest's own save no longer keeps a copy of the host's watered or composted soil, so it no longer turns up in another world.
+
 ## 2.1.6
 - Multiplayer: a player joining asks the host again (a few times) until everything has arrived, instead of missing it when the first answer gets lost.
 - Multiplayer: feeding a compost bin, taking compost and throwing compost as a guest can no longer lose items when a network message gets lost. The request is sent again, never applied twice, and the items come back if the host never answers.

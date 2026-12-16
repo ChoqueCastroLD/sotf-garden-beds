@@ -283,6 +283,8 @@ public static class Soil
 
     public static Data Save()
     {
+        // (The SDK also writes mod data into each player's own save: a client keeps nothing of the host's world.)
+        if (BoltNetwork.isClient) return new Data();
         var now = Now;
         return new Data { Patches = Patches.Where(p => p.Wet > now || p.Rich > now).Select(p => new[] { p.Pos.x, p.Pos.y, p.Pos.z, p.Wet, p.Rich }).ToList(), Composters = Bins.Save() };
     }
