@@ -115,6 +115,7 @@ public static class Bins
             foreach (var r in _regs) CustomBlueprintManager.SetupObjectAsCraftingNode(r);
             var recipes = new[] { Recipe(MediumId), Recipe(LargeId) };
             for (var i = 0; i < 2; i++) Built(recipes[i], i);
+            for (var i = 0; i < 2; i++) Templates.Hide(_regs[i].prefab, recipes[i]._structureNodePrefab, recipes[i]._builtPrefab);
             // (Nobody reads the blueprint book on a dedicated server.)
             if (!World.Ds) Page(recipes);
         }

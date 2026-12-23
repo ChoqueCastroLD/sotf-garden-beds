@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.1.8
+- Fixed: compost bins appeared in the ending cutscene. The blueprint templates were left visible at the centre of the map, where the game stages that cutscene.
+
 ## 2.1.7
 - Multiplayer: a guest's own save no longer keeps a copy of the host's watered or composted soil, so it no longer turns up in another world.
 
