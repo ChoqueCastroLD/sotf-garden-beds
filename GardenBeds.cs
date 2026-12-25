@@ -18,6 +18,9 @@ namespace GardenBeds;
 
 public class GardenBeds : SonsMod, ICustomSaveable<Soil.Data>, IOnBeforeLoadSaveReceiver
 {
+    // Only on the official RedLoader (OfficialLoader.cs): on Modstoke the mod is not registered at all.
+    protected override void OnPreSupportModule() => OfficialLoader.Check("Garden Beds");
+
     static readonly HashSet<string> Errors = new();
 
     public GardenBeds() => HarmonyPatchAll = true;
@@ -31,11 +34,16 @@ public class GardenBeds : SonsMod, ICustomSaveable<Soil.Data>, IOnBeforeLoadSave
 
     public void OnBeforeLoadSave()
     {
+        if (OfficialLoader.Missing) return;
         Setup();
         Hoe.Register();
     }
 
-    protected override void OnSdkInitialized() => Setup();
+    protected override void OnSdkInitialized()
+    {
+        if (OfficialLoader.Missing) return;
+        Setup();
+    }
 
     // A dedicated server never calls OnSdkInitialized: it sets up here (before the save is read) or at the game start.
     void Setup()
@@ -78,6 +86,7 @@ public class GardenBeds : SonsMod, ICustomSaveable<Soil.Data>, IOnBeforeLoadSave
 
     protected override void OnGameStart()
     {
+        if (OfficialLoader.Missing) return;
         Setup();
         World.Started = true;
         Hoe.Init();

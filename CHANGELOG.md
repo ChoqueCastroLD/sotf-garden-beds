@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.1.10
+- Runs only on the official RedLoader. On the Modstoke loader it now stays off and says so in the log: "This mod requires official RedLoader, you can install it using the SOTF Mods Launcher at https://sotf-mods.com/launcher".
+
 ## 2.1.9
 - Fixed: compost bins stayed standing when you quit to the title and loaded another save, started a new game or joined a server without closing the game. They never got into a save.
 
