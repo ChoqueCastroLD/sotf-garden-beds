@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.1.11
+- Fixed: a compost bin built on a raft or houseboat stayed behind when the raft moved, and the raft got stuck on it. It now goes along with the raft like the game's own furniture, and the raft no longer runs into it.
+- Old saves: a bin built on a raft with an older version goes along with the raft from now on, and keeps its compost.
+
 ## 2.1.10
 - Runs only on the official RedLoader. On the Modstoke loader it now stays off and says so in the log: "This mod requires official RedLoader, you can install it using the SOTF Mods Launcher at https://sotf-mods.com/launcher".
 

@@ -25,9 +25,16 @@ public class Bin
 {
     public Transform Root, Lid;
     public Renderer Heap;
-    public Vector3 Pos, HeapScale;
-    public float Yaw, Fill, Heat, Done, Ready, Angle = -1, HeapBase;
+    public Vector3 HeapScale;
+    public float Fill, Heat, Done, Ready, Angle = -1, HeapBase;
     public int Size;
+    // Has this world's saved state (a bin on a raft the saved spot no longer finds: see Bins.Restore).
+    public bool Claimed;
+    Vector3 _pos;
+    float _yaw;
+    // Where it stands now (a raft carries it along), or where it stood last.
+    public Vector3 Pos { get { if (Root) _pos = Root.position; return _pos; } set => _pos = value; }
+    public float Yaw { get { if (Root) _yaw = Root.eulerAngles.y; return _yaw; } set => _yaw = value; }
     public int Cap => Bins.Caps[Size];
     public Vector3 Top => Root.position + Root.up * (Bins.Tops[Size] + 0.2f);
 }
@@ -116,6 +123,7 @@ public static class Bins
             var recipes = new[] { Recipe(MediumId), Recipe(LargeId) };
             for (var i = 0; i < 2; i++) Built(recipes[i], i);
             for (var i = 0; i < 2; i++) Templates.Hide(_regs[i].prefab, recipes[i]._structureNodePrefab, recipes[i]._builtPrefab);
+            for (var i = 0; i < 2; i++) Link(recipes[i] ? recipes[i]._builtPrefab : null);
             // (Nobody reads the blueprint book on a dedicated server.)
             if (!World.Ds) Page(recipes);
         }
@@ -210,6 +218,14 @@ public static class Bins
         }
     }
 
+    // Built on a raft it goes along with it, like the game's own chairs (same network state, same linker): the linker
+    // puts it under the raft, and the raft no longer runs into it. (The SDK leaves the linker out. Added once the
+    // template is under the switched-off holder, so it never wakes up on the template itself.)
+    static void Link(GameObject built)
+    {
+        if (built && !built.GetComponent<Construction.ScrewStructureBuiltLinker>()) built.AddComponent<Construction.ScrewStructureBuiltLinker>();
+    }
+
     static void Page(StructureRecipe[] recipes)
     {
         if (recipes.Any(r => !r)) return;
@@ -302,6 +318,7 @@ public static class Bins
         {
             Set(b, Pending[i]);
             Pending.RemoveAt(i);
+            b.Claimed = true;
         }
         All.Add(b);
         Show(b);
@@ -637,6 +654,7 @@ public static class Bins
             {
                 Set(b, s);
                 Show(b);
+                b.Claimed = true;
             }
             else Pending.Add(s);
         }
@@ -652,8 +670,21 @@ public static class Bins
         if (BoltNetwork.isClient) yield break;
         foreach (var s in Pending.ToList())
         {
+            var at = new Vector3(s[0], s[1], s[2]);
+            if (Near(at, 0.3f) != null) continue;
+            // Not where it was written down: a raft carried it off (saves before 2.1.11 kept where it was built). The game
+            // put the bin back on the raft, so it isn't lost: the bin of that size with no saved state takes this one.
+            var moved = All.Where(b => b.Root && !b.Claimed && b.Size == (s[4] > 0.5f ? 1 : 0)).OrderBy(b => Soil.Flat(b.Pos - at)).FirstOrDefault();
+            if (moved != null)
+            {
+                Set(moved, s);
+                Show(moved);
+                moved.Claimed = true;
+                Pending.Remove(s);
+                continue;
+            }
             var recipe = Recipe(s[4] > 0.5f ? LargeId : MediumId);
-            if (!recipe || !recipe._builtPrefab || Near(new Vector3(s[0], s[1], s[2]), 0.3f) != null) continue;
+            if (!recipe || !recipe._builtPrefab) continue;
             var go = BoltNetwork.isRunning ? BoltNetwork.Instantiate(recipe._builtPrefab, new Vector3(s[0], s[1], s[2]), Quaternion.Euler(0, s[3], 0)).gameObject : Object.Instantiate(recipe._builtPrefab, new Vector3(s[0], s[1], s[2]), Quaternion.Euler(0, s[3], 0));
             go.SetActive(true);
         }
