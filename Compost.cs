@@ -438,7 +438,7 @@ public static class Bins
     {
         Bin target = null;
         var cam = LocalPlayer.MainCamTr;
-        if (cam && LocalPlayer.IsInWorld && !LocalPlayer.IsInMidAction && !Giving && Near(cam.position, 3.5f) is { } near
+        if (cam && LocalPlayer.IsInWorld && !LocalPlayer.IsInMidAction && !Giving && !TakeKey.Busy && Near(cam.position, 3.5f) is { } near
             && Physics.Raycast(cam.position, cam.forward, out var hit, 3.5f, ~0, QueryTriggerInteraction.Ignore) && hit.collider.transform.IsChildOf(near.Root))
             target = near;
         string id = null;
@@ -470,8 +470,7 @@ public static class Bins
         }
         u.position = target.Top;
         if (!u.gameObject.activeSelf) u.gameObject.SetActive(true);
-        var input = InputSystem.InputMapping.@default;
-        if (act != null && !LocalPlayer.IsInMidAction && input.Take.WasPerformedThisFrame()) act();
+        if (act != null && TakeKey.Pressed()) act();
     }
 
     static void Open(Bin b)

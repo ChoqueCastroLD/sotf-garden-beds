@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.1.13
+- Fixed: opening the compost bin and taking the compost out only reacted to a very quick tap of the key. A slower press works, too, now.
+- Fixed: with something to pick up right at the bin, one press could pick it up and use the bin as well. The item goes first now.
+
 ## 2.1.12
 - Fixed: starting a new game or loading a save from the death screen (or a save from the pause menu) could carry things over from the old world, like the compost in your pot.
 
