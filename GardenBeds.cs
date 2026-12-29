@@ -58,7 +58,8 @@ public class GardenBeds : SonsMod, ICustomSaveable<Soil.Data>, IOnBeforeLoadSave
         RedLoader.GlobalEvents.OnUpdate.Subscribe(Tick);
         SdkEvents.OnSonsSceneInitialized.Subscribe(s =>
         {
-            if (s != ESonsScene.Title) return;
+            // (A new game or a save picked on the death screen goes straight to the loading scene, never by the title.)
+            if (s == ESonsScene.Game) return;
             World.Reset();
             Beds.Waiting.Clear();
             Soil.Clear();

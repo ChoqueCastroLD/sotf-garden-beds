@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.1.12
+- Fixed: starting a new game or loading a save from the death screen (or a save from the pause menu) could carry things over from the old world, like the compost in your pot.
+
 ## 2.1.11
 - Fixed: a compost bin built on a raft or houseboat stayed behind when the raft moved, and the raft got stuck on it. It now goes along with the raft like the game's own furniture, and the raft no longer runs into it.
 - Old saves: a bin built on a raft with an older version goes along with the raft from now on, and keeps its compost.
